@@ -15,14 +15,15 @@ client = Client()  # reads INSTABOX_API_KEY from the environment
 box = client.machines.ensure_running(MACHINE)
 print(f"{MACHINE} is running")
 
-# After a resume, programs may not have been brought back, so make sure
-# the Ollama service is up. A failure here should not fail the keep-alive.
+# After a resume, containers may not have been brought back, so re-run the
+# start script. It is idempotent: containers that are already running are
+# left alone. A failure here should not fail the keep-alive.
 try:
     r = client.machines.exec(
         box.id,
-        "systemctl is-active --quiet ollama || sudo -n systemctl restart ollama; "
-        "systemctl is-active ollama",
+        "sudo -n systemctl restart mammal-stack; "
+        "docker ps --format '{{.Names}}: {{.Status}}'",
     )
-    print("ollama:", (getattr(r, "stdout", "") or "").strip() or "unknown")
+    print((getattr(r, "stdout", "") or "").strip() or "no containers listed")
 except Exception as exc:  # noqa: BLE001
-    print(f"could not check ollama: {exc}")
+    print(f"could not start stack: {exc}")
