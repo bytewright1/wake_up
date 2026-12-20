@@ -1,29 +1,52 @@
+
 import os
 import sys
 
 from instabox import Client
 
-MACHINE = os.environ.get("INSTABOX_MACHINE", "").strip()
-if not MACHINE:
-    sys.exit("INSTABOX_MACHINE is not set (use the exact machine name from the dashboard)")
+MACHINES = [
+    machine.strip()
+    for machine in os.environ.get(
+        "INSTABOX_MACHINES",
+        os.environ.get("INSTABOX_MACHINE", "")
+    ).split(",")
+    if machine.strip()
+]
 
-client = Client()  # reads INSTABOX_API_KEY from the environment
-
-# Starts or resumes the machine if needed and waits until it is ready.
-# On a machine that is already running this also counts as activity,
-# which resets the 30-minute idle timer.
-box = client.machines.ensure_running(MACHINE)
-print(f"{MACHINE} is running")
-
-# After a resume, containers may not have been brought back, so re-run the
-# start script. It is idempotent: containers that are already running are
-# left alone. A failure here should not fail the keep-alive.
-try:
-    r = client.machines.exec(
-        box.id,
-        "sudo -n systemctl restart mammal-stack; "
-        "docker ps --format '{{.Names}}: {{.Status}}'",
+if not MACHINES:
+    sys.exit(
+        "INSTABOX_MACHINES is not set. "
+        "Provide the exact machine names from the dashboard."
     )
-    print((getattr(r, "stdout", "") or "").strip() or "no containers listed")
-except Exception as exc:  # noqa: BLE001
-    print(f"could not start stack: {exc}")
+
+client = Client()  # Reads INSTABOX_API_KEY from environment
+
+for MACHINE in MACHINES:
+    print(f"\n========== {MACHINE} ==========")
+
+    try:
+        # Starts or resumes the machine and waits until ready.
+        box = client.machines.ensure_running(MACHINE)
+
+        print(f"{MACHINE} is running")
+
+        # Restart stack and list running containers.
+        try:
+            result = client.machines.exec(
+                box.id,
+                "sudo -n systemctl restart mammal-stack; "
+                "docker ps --format '{{.Names}}: {{.Status}}'",
+            )
+
+            output = (
+                getattr(result, "stdout", "") or ""
+            ).strip()
+
+            print(output or "No containers listed")
+
+        except Exception as exc:
+            print(f"Could not start stack on {MACHINE}: {exc}")
+
+    except Exception as exc:
+        print(f"Could not wake {MACHINE}: {exc}")
+        continue
