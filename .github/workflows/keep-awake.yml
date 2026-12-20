@@ -1,11 +1,10 @@
+
 name: Keep Instabox awake
 
 on:
   schedule:
-    # Every 10 minutes. GitHub often starts scheduled runs late,
-    # so this leaves a safety margin under the 30-minute idle limit.
     - cron: "*/10 * * * *"
-  workflow_dispatch: # lets you run it manually from the Actions tab
+  workflow_dispatch:
 
 concurrency:
   group: keep-instabox-awake
@@ -14,7 +13,8 @@ concurrency:
 jobs:
   wake:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+
     steps:
       - uses: actions/checkout@v4
 
@@ -25,8 +25,7 @@ jobs:
       - name: Install SDK
         run: pip install instabox-sdk
 
-      - name: Wake machine
+      - name: Wake machines
         run: python wake.py
         env:
-          INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
-          INSTABOX_MACHINE: ${{ secrets.INSTABOX_MACHINE }}
+          INSTABOX_ACCOUNTS: ${{ secrets.INSTABOX_ACCOUNTS }}
