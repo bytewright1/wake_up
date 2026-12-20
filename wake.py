@@ -1,52 +1,90 @@
 
 import os
 import sys
+import json
 
 from instabox import Client
 
-MACHINES = [
-    machine.strip()
-    for machine in os.environ.get(
-        "INSTABOX_MACHINES",
-        os.environ.get("INSTABOX_MACHINE", "")
-    ).split(",")
-    if machine.strip()
-]
 
-if not MACHINES:
-    sys.exit(
-        "INSTABOX_MACHINES is not set. "
-        "Provide the exact machine names from the dashboard."
-    )
+def main():
+    raw_accounts = os.environ.get("INSTABOX_ACCOUNTS", "").strip()
 
-client = Client()  # Reads INSTABOX_API_KEY from environment
-
-for MACHINE in MACHINES:
-    print(f"\n========== {MACHINE} ==========")
+    if not raw_accounts:
+        sys.exit("INSTABOX_ACCOUNTS secret is missing")
 
     try:
-        # Starts or resumes the machine and waits until ready.
-        box = client.machines.ensure_running(MACHINE)
+        accounts = json.loads(raw_accounts)
+    except json.JSONDecodeError as exc:
+        sys.exit(f"Invalid INSTABOX_ACCOUNTS JSON: {exc}")
 
-        print(f"{MACHINE} is running")
+    if not isinstance(accounts, list) or not accounts:
+        sys.exit("At least one account must be configured")
 
-        # Restart stack and list running containers.
+    total = 0
+    successful = 0
+    failed = 0
+
+    for account_index, account in enumerate(accounts, start=1):
+        api_key = account.get("api_key", "").strip()
+        machines = account.get("machines", [])
+
+        print(f"\n========== ACCOUNT {account_index} ==========")
+
+        if not api_key:
+            print("Skipping account: API key is missing")
+            failed += len(machines)
+            continue
+
+        if not isinstance(machines, list) or not machines:
+            print("Skipping account: No machines configured")
+            continue
+
+        # Create a separate client for each Instabox account.
+        os.environ["INSTABOX_API_KEY"] = api_key
+
         try:
-            result = client.machines.exec(
-                box.id,
-                "sudo -n systemctl restart mammal-stack; "
-                "docker ps --format '{{.Names}}: {{.Status}}'",
-            )
-
-            output = (
-                getattr(result, "stdout", "") or ""
-            ).strip()
-
-            print(output or "No containers listed")
-
+            client = Client()
         except Exception as exc:
-            print(f"Could not start stack on {MACHINE}: {exc}")
+            print(f"Could not initialize account: {exc}")
+            failed += len(machines)
+            continue
 
-    except Exception as exc:
-        print(f"Could not wake {MACHINE}: {exc}")
-        continue
+        for machine in machines:
+            machine = str(machine).strip()
+
+            if not machine:
+                continue
+
+            total += 1
+            print(f"\n---------- {machine} ----------")
+
+            try:
+                box = client.machines.ensure_running(machine)
+                print(f"{machine} is running")
+
+                result = client.machines.exec(
+                    box.id,
+                    "sudo -n systemctl restart mammal-stack; "
+                    "docker ps --format '{{.Names}}: {{.Status}}'",
+                )
+
+                output = (
+                    getattr(result, "stdout", "") or ""
+                ).strip()
+
+                print(output or "No containers listed")
+
+                successful += 1
+
+            except Exception as exc:
+                failed += 1
+                print(f"Failed: {machine}: {exc}")
+
+    print("\n========== SUMMARY ==========")
+    print(f"Total machines: {total}")
+    print(f"Successful: {successful}")
+    print(f"Failed: {failed}")
+
+
+if __name__ == "__main__":
+    main()
